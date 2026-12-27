@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>表情勇者 v0.4</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  font-family: 'Courier New', monospace;
+  color: #fff;
+  overflow: hidden;
+  user-select: none;
+}
+
+#game-wrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+#top-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+  padding: 4px 8px;
+}
+
+#hp-bar-bg {
+  flex: 1;
+  height: 20px;
+  background: #333;
+  border: 2px solid #888;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#hp-bar-fill {
+  height: 100%;
+  background: #e74c3c;
+  transition: width 0.3s;
+}
+
+#score-display {
+  font-size: 18px;
+  min-width: 100px;
+  text-align: right;
+}
+
+canvas#game {
+  border: 2px solid #444;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #2d5a1b;
+}
+
+#controls-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+#mode-display {
+  font-size: 14px;
+  color: #aaa;
+}
+
+#status-msg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+  pointer-events: none;
+  z-index: 10;
+  text-align: center;
+}
+
+button {
+  background: #444;
+  color: #fff;
+  border: 2px solid #888;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+button:hover { background: #555; }
+button:active { background: #333; }
+
+#fullscreen-btn {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 100;
+  font-size: 20px;
+  padding: 4px 10px;
+}
+
+#camera-container {
+  position: fixed;
+  bottom: 8px;
+  right: 8px;
+  z-index: 100;
+  border: 2px solid #888;
+  border-radius: 4px;
+  overflow: hidden;
+  display: none;
+}
+#camera-container video {
+  width: 160px;
+  height: 120px;
+  transform: scaleX(-1);
+  display: block;
+}
+#face-status {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0,0,0,0.7);
+  font-size: 11px;
+  text-align: center;
+  padding: 2px;
+}
+
+#action-indicators {
+  position: fixed;
+  bottom: 8px;
+  left: 8px;
+  z-index: 100;
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.indicator {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #333;
+  opacity: 0.5;
+}
+.indicator.active {
+  opacity: 1;
+  background: #555;
+}
+.indicator.active.attack { background: #c0392b; }
+.indicator.active.smile { background: #e91e96; }
+.indicator.active.up { background: #2980b9; }
+.indicator.active.down { background: #2980b9; }
+.indicator.active.left { background: #2980b9; }
+.indicator.active.right { background: #2980b9; }
+
+/* RWD */
+@media (max-width: 680px) {
+  canvas#game { width: 95vw; height: auto; }
+  #top-bar { max-width: 95vw; }
+}
+</style>
+</head>
+<body>
+
+<button id="fullscreen-btn" title="全螢幕">⛶</button>
+
+<div id="game-wrapper">
+  <div id="top-bar">
+    <span style="font-size:14px">❤️</span>
+    <div id="hp-bar-bg"><div id="hp-bar-fill" style="width:100%"></div></div>
+    <div id="score-display">分數: 0</div>
+  </div>
+  <canvas id="game" width="640" height="480"></canvas>
+  <div id="controls-bar">
+    <div id="mode-display">🎮 鍵盤模式 | 方向鍵移動 · 空白鍵攻擊 · H 回血</div>
+    <button id="face-mode-btn">切換臉控</button>
+    <button id="recalibrate-btn" style="display:none">重新校正</button>
+    <label style="display:none;font-size:13px;color:#aaa" id="flip-x-label"><input type="checkbox" id="flip-x"> 左右反轉</label>
+    <label style="display:none;font-size:13px;color:#aaa" id="flip-y-label"><input type="checkbox" id="flip-y"> 上下反轉</label>
+  </div>
+  <div id="status-msg"></div>
+  <button id="restart-btn" style="display:none;position:absolute;top:66%;left:50%;transform:translateX(-50%);font-size:20px;padding:10px 24px;z-index:20;background:#e74c3c;border:3px solid #fff;color:#fff;cursor:pointer;border-radius:8px;">重新開始</button>
+</div>
+
+<div id="camera-container">
+  <video id="camera" autoplay playsinline muted></video>
+  <div id="face-status">偵測中…</div>
+</div>
+
+<div id="action-indicators">
+  <div class="indicator up">⬆ 抬頭</div>
+  <div class="indicator down">⬇ 低頭</div>
+  <div class="indicator left">⬅ 左轉</div>
+  <div class="indicator right">➡ 右轉</div>
+  <div class="indicator attack">👄 張嘴攻擊</div>
+  <div class="indicator smile">😊 微笑回血</div>
+</div>
+
+<script>
+// ============================================================
+// 表情勇者 v0.4 — 遊戲核心 + 臉部偵測整合版
+// Claude: 遊戲核心引擎 + 整合
+// Codex: 臉部偵測控制器（controller 演算法）
+// ============================================================
+
+// ---- 常數 ----
+const TILE = 32;
+const MAP_W = 20;
+const MAP_H = 15;
+const CANVAS_W = 640;
+const CANVAS_H = 480;
+// 速度單位：像素/秒（乘 dtScale 後與更新率無關）
+const PLAYER_SPEED = 150;
+const FIREBALL_SPEED = 300;
+const FIREBALL_COOLDOWN = 400;
+const HEART_COOLDOWN = 3000;
+const ENEMY_SPEED = 33;
+const PLAYER_MAX_HP = 5;
+const ENEMY_MAX_HP = 2;
+const DAMAGE_COOLDOWN = 2000;
+const KNOCKBACK_DIST = 24;
+
+// ---- Canvas ----
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// ---- 遊戲狀態 ----
+let score = 0;
+let gameOver = false;
+let gamePaused = false;
+
+// ---- 控制模式 ----
+let controlMode = 'keyboard';
+
+// ===========================================================
+// 臉部偵測控制器（基於 Codex 的 controller 演算法）
+// ===========================================================
+function createFaceController() {
+  const s = {
+    direction: 'idle',
+    mouthOpen: false,
+    smiling: false,
+    tracked: false,
+    ready: false,
+    attackSeq: 0,
+    heartSeq: 0
+  };
+
+  const abs = Math.abs;
+  let base, samples, last, x, y, neutral, timers;
+
+  function lost() {
+    Object.assign(s, {
+      tracked: false, ready: false, direction: 'idle',
+      mouthOpen: false, smiling: false
+    });
+    samples = [];
+    last = -Infinity;
+    x = y = 0;
+    neutral = null;
+    timers = {};
+  }
+
+  function reset() { base = null; lost(); }
+
+  function gesture(key, seq, v, t) {
+    if (v < 0.15) s[key] = false;
+    if (v < 0.32 || s[key]) timers[key] = null;
+    else if (t - (timers[key] ?? (timers[key] = t)) >= 80) {
+      s[key] = true;
+      s[seq]++;
+    }
+  }
+
+  function tick(t, r, fx, fy) {
+    fx = fx || 1;
+    fy = fy || 1;
+
+    if (t - last > 250) lost();
+    if (r === undefined) return s;
+
+    const m = r?.facialTransformationMatrixes?.[0]?.data;
+    const b = Object.fromEntries(
+      (r?.faceBlendshapes?.[0]?.categories || [])
+        .map(c => [c.categoryName, c.score])
+    );
+
+    if (!m || m.length !== 16 || !(Math.hypot(m[8], m[9], m[10]) > 0.01)) return lost();
+
+    const p = [
+      -Math.atan2(m[8], m[10]) * 180 / Math.PI,
+      -Math.atan2(m[9], Math.hypot(m[8], m[10])) * 180 / Math.PI,
+      b.jawOpen || 0,
+      ((b.mouthSmileLeft || 0) + (b.mouthSmileRight || 0)) / 2
+    ];
+
+    if (!p.every(Number.isFinite)) return lost();
+
+    const a = 1 - Math.exp(-(t - last) / 65);
+    last = t;
+    s.tracked = true;
+
+    // 一秒自然表情校正
+    if (!base) {
+      if (p[2] > 0.32 || p[3] > 0.48) { samples = []; return; }
+      if (samples.some(q => abs(p[0] - q[0]) > 5 || abs(p[1] - q[1]) > 5)) samples = [];
+      samples.push([...p, t]);
+      if (t - samples[0][4] < 1000 || samples.length < 8) return;
+      base = p.map((_, i) => {
+        const vals = samples.map(q => q[i]).sort((a, b) => a - b);
+        return vals[vals.length >> 1];
+      });
+    }
+
+    // 平滑頭部角度
+    x += a * ((p[0] - base[0]) * fx / 12 - x);
+    y += a * ((p[1] - base[1]) * fy / 10 - y);
+
+    const jaw = p[2] - base[2];
+    const smile = p[3] - base[3];
+
+    if (!s.ready) {
+      if (Math.max(abs(x), abs(y)) > 0.6 || jaw > 0.15 || smile > 0.15) neutral = null;
+      else if (t - (neutral ?? (neutral = t)) >= 150) s.ready = true;
+      return;
+    }
+
+    // 方向判定（帶回滯防抖）
+    const old = s.direction;
+    const dx = x > 0 ? 'right' : 'left';
+    const dy = y > 0 ? 'down' : 'up';
+    const u = abs(x), v = abs(y);
+
+    if (old === dx && u > 0.6 && (v < 1 || v < u + 0.15)) s.direction = dx;
+    else if (old === dy && v > 0.6 && (u < 1 || u < v + 0.15)) s.direction = dy;
+    else s.direction = Math.max(u, v) < 1 ? 'idle' : u >= v ? dx : dy;
+
+    gesture('mouthOpen', 'attackSeq', jaw, t);
+    gesture('smiling', 'heartSeq', smile, t);
+  }
+
+  reset();
+  return { state: s, tick, lost, reset };
+}
+
+// 建立臉部控制器實例
+const faceController = createFaceController();
+const faceState = faceController.state;
+let prevAttackSeq = 0;
+let prevHeartSeq = 0;
+
+// ===========================================================
+// 攝影機與 MediaPipe 管理
+// ===========================================================
+const videoEl = document.getElementById('camera');
+const faceStatusEl = document.getElementById('face-status');
+let faceActive = false;
+let faceTask = null;
+let faceTicket = 0;
+let faceStamp = -1;
+let faceFrame = -1;
+
+async function startFaceDetection() {
+  if (faceActive) return;
+  const id = ++faceTicket;
+  faceActive = true;
+  faceStatusEl.textContent = '請允許相機…';
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480, facingMode: 'user' },
+      audio: false
+    });
+
+    if (faceTicket !== id) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
+    videoEl.srcObject = stream;
+    stream.getVideoTracks()[0].onended = () => {
+      if (id === faceTicket) {
+        stopFaceDetection('相機中斷');
+        controlMode = 'keyboard';
+        document.getElementById('mode-display').textContent = '\ud83c\udfae \u9375\u76e4\u6a21\u5f0f\uff08\u76f8\u6a5f\u4e2d\u65b7\uff09';
+        document.getElementById('face-mode-btn').textContent = '\u5207\u63db\u81c9\u63a7';
+        document.getElementById('camera-container').style.display = 'none';
+        document.getElementById('action-indicators').style.display = 'none';
+        document.getElementById('recalibrate-btn').style.display = 'none';
+        document.getElementById('flip-x-label').style.display = 'none';
+        document.getElementById('flip-y-label').style.display = 'none';
+        gamePaused = false;
+        hideStatus();
+      }
+    };
+
+    await videoEl.play();
+    if (faceTicket !== id) return;
+
+    faceStatusEl.textContent = '載入 AI 模型中…';
+
+    const cdn = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const mp = await import(cdn + '/vision_bundle.mjs');
+    const fs = await mp.FilesetResolver.forVisionTasks(cdn + '/wasm');
+
+    if (faceTicket !== id) return;
+
+    const model = await mp.FaceLandmarker.createFromOptions(fs, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+      },
+      runningMode: 'VIDEO',
+      numFaces: 1,
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: true
+    });
+
+    if (faceTicket !== id) { model.close(); return; }
+
+    faceTask = model;
+    faceStamp = faceFrame = -1;
+    faceStatusEl.textContent = '校正中…請正視鏡頭';
+
+  } catch (e) {
+    if (id === faceTicket) {
+      stopFaceDetection('相機或網路異常');
+      showStatus('無法啟動臉部偵測，已切回鍵盤模式');
+      // 自動切回鍵盤
+      controlMode = 'keyboard';
+      document.getElementById('mode-display').textContent = '🎮 鍵盤模式 | 方向鍵移動 · 空白鍵攻擊 · H 回血';
+      document.getElementById('face-mode-btn').textContent = '切換臉控';
+      document.getElementById('camera-container').style.display = 'none';
+      document.getElementById('action-indicators').style.display = 'none';
+      document.getElementById('recalibrate-btn').style.display = 'none';
+      document.getElementById('flip-x-label').style.display = 'none';
+      document.getElementById('flip-y-label').style.display = 'none';
+      gamePaused = false;
+    }
+  }
+}
+
+function stopFaceDetection(reason) {
+  ++faceTicket;
+  faceActive = false;
+  faceController.reset();
+  videoEl.srcObject?.getTracks().forEach(t => t.stop());
+  videoEl.srcObject = null;
+  faceTask?.close();
+  faceTask = null;
+  faceStatusEl.textContent = reason || '已停止';
+}
+
+// 每幀呼叫：讀取臉部偵測結果
+function pollFace() {
+  if (!faceActive || !faceTask || document.hidden) {
+    if (faceActive) faceController.tick(performance.now());
+    return;
+  }
+
+  const t = performance.now();
+  try {
+    if (videoEl.readyState >= 2 && faceFrame !== videoEl.currentTime && t - faceStamp >= 40) {
+      faceFrame = videoEl.currentTime;
+      faceStamp = t;
+      const fx = document.getElementById('flip-x')?.checked ? -1 : 1;
+      const fy = document.getElementById('flip-y')?.checked ? -1 : 1;
+      faceController.tick(t, faceTask.detectForVideo(videoEl, t), fx, fy);
+    } else {
+      faceController.tick(t);
+    }
+
+    // 更新攝影機狀態文字
+    const labels = { idle: '中立', left: '← 左', right: '右 →', up: '↑ 上', down: '↓ 下' };
+    if (!faceState.tracked) faceStatusEl.textContent = '請面對鏡頭';
+    else if (!faceState.ready) faceStatusEl.textContent = '校正中…放鬆表情';
+    else faceStatusEl.textContent = labels[faceState.direction]
+      + (faceState.mouthOpen ? ' · 火球' : '')
+      + (faceState.smiling ? ' · 愛心' : '');
+
+  } catch (e) {
+    stopFaceDetection('偵測中斷');
+    controlMode = 'keyboard';
+    document.getElementById('mode-display').textContent = '🎮 鍵盤模式（偵測中斷）';
+    document.getElementById('face-mode-btn').textContent = '切換臉控';
+    document.getElementById('camera-container').style.display = 'none';
+    document.getElementById('action-indicators').style.display = 'none';
+    document.getElementById('recalibrate-btn').style.display = 'none';
+    document.getElementById('flip-x-label').style.display = 'none';
+    document.getElementById('flip-y-label').style.display = 'none';
+    gamePaused = false;
+    hideStatus();
+  }
+}
+
+// 頁面隱藏時通知控制器
+document.addEventListener('visibilitychange', () => { if (document.hidden) faceController.lost(); });
+
+// ---- 地圖（0=草地, 1=樹木, 2=花, 3=石頭）----
+const map = [];
+function generateMap() {
+  for (let y = 0; y < MAP_H; y++) {
+    map[y] = [];
+    for (let x = 0; x < MAP_W; x++) {
+      if (x === 0 || x === MAP_W - 1 || y === 0 || y === MAP_H - 1) {
+        map[y][x] = 1;
+      } else {
+        const r = Math.random();
+        if (r < 0.08) map[y][x] = 1;
+        else if (r < 0.12) map[y][x] = 3;
+        else if (r < 0.17) map[y][x] = 2;
+        else map[y][x] = 0;
+      }
+    }
+  }
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = 3 + dx, ny = 3 + dy;
+      if (nx > 0 && nx < MAP_W - 1 && ny > 0 && ny < MAP_H - 1) map[ny][nx] = 0;
+    }
+  }
+}
+
+// ---- 玩家 ----
+const player = {
+  x: 3 * TILE + TILE / 2,
+  y: 3 * TILE + TILE / 2,
+  dir: 'down',
+  hp: PLAYER_MAX_HP,
+  lastDamageTime: 0,
+  lastFireballTime: 0,
+  lastHeartTime: 0,
+  animFrame: 0,
+  animTimer: 0,
+  moving: false
+};
+
+// ---- 敵人 ----
+let enemies = [];
+function spawnEnemies(count) {
+  const pTileX = Math.floor(player.x / TILE);
+  const pTileY = Math.floor(player.y / TILE);
+  for (let i = 0; i < count; i++) {
+    let ex, ey, tries = 0;
+    do {
+      ex = Math.floor(Math.random() * (MAP_W - 4)) + 2;
+      ey = Math.floor(Math.random() * (MAP_H - 4)) + 2;
+      tries++;
+    } while ((map[ey][ex] !== 0 || Math.abs(ex - pTileX) + Math.abs(ey - pTileY) < 5) && tries < 100);
+    enemies.push({ x: ex * TILE + TILE / 2, y: ey * TILE + TILE / 2, hp: ENEMY_MAX_HP, dir: 'down', animFrame: 0, animTimer: 0, hitFlash: 0 });
+  }
+}
+
+let fireballs = [];
+let hearts = [];
+let deathEffects = [];
+
+// ---- 鍵盤 ----
+const keys = {};
+const keyPressed = {}; // 單次觸發用（防按住連發）
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (!e.repeat && (e.code === 'Space' || e.code === 'KeyH' || e.code === 'KeyR')) {
+    keyPressed[e.code] = true;
+  }
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ---- 像素繪圖 ----
+function drawPlayer(px, py, dir, frame, invincible) {
+  const bx = Math.floor(px - 12);
+  const by = Math.floor(py - 14);
+  if (invincible && Math.floor(Date.now() / 100) % 2 === 0) return;
+
+  ctx.fillStyle = '#3498db';
+  ctx.fillRect(bx + 4, by + 8, 16, 12);
+  ctx.fillStyle = '#f5cba7';
+  ctx.fillRect(bx + 6, by + 0, 12, 10);
+  ctx.fillStyle = '#8b4513';
+  ctx.fillRect(bx + 6, by + 0, 12, 4);
+
+  ctx.fillStyle = '#000';
+  if (dir === 'left') ctx.fillRect(bx + 7, by + 5, 2, 2);
+  else if (dir === 'right') ctx.fillRect(bx + 15, by + 5, 2, 2);
+  else if (dir !== 'up') { ctx.fillRect(bx + 8, by + 5, 2, 2); ctx.fillRect(bx + 14, by + 5, 2, 2); }
+
+  ctx.fillStyle = '#2c3e50';
+  const legOff = player.moving ? (frame % 2 === 0 ? 2 : -2) : 0;
+  ctx.fillRect(bx + 6, by + 20, 4, 6);
+  ctx.fillRect(bx + 14, by + 20, 4, 6);
+  if (player.moving) { ctx.fillRect(bx + 6 + legOff, by + 24, 4, 2); ctx.fillRect(bx + 14 - legOff, by + 24, 4, 2); }
+
+  ctx.fillStyle = '#bdc3c7';
+  if (dir === 'right') { ctx.fillRect(bx + 22, by + 8, 4, 12); ctx.fillStyle = '#f1c40f'; ctx.fillRect(bx + 21, by + 10, 6, 2); }
+  else if (dir === 'left') { ctx.fillRect(bx - 2, by + 8, 4, 12); ctx.fillStyle = '#f1c40f'; ctx.fillRect(bx - 3, by + 10, 6, 2); }
+  else if (dir === 'down') { ctx.fillRect(bx + 20, by + 10, 3, 10); ctx.fillStyle = '#f1c40f'; ctx.fillRect(bx + 19, by + 12, 5, 2); }
+}
+
+function drawSlime(sx, sy, frame, hitFlash) {
+  const bx = Math.floor(sx - 10);
+  const by = Math.floor(sy - 10);
+  const bounce = Math.sin(frame * 0.5) * 2;
+  ctx.fillStyle = hitFlash > 0 ? '#fff' : '#2ecc71';
+  ctx.fillRect(bx + 2, by + 6 - bounce, 16, 12 + bounce);
+  ctx.fillRect(bx + 4, by + 4 - bounce, 12, 2);
+  ctx.fillRect(bx, by + 10, 20, 6);
+  ctx.fillStyle = hitFlash > 0 ? '#ccc' : '#000';
+  ctx.fillRect(bx + 5, by + 8 - bounce, 3, 3);
+  ctx.fillRect(bx + 12, by + 8 - bounce, 3, 3);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(bx + 5, by + 8 - bounce, 1, 1);
+  ctx.fillRect(bx + 12, by + 8 - bounce, 1, 1);
+}
+
+function drawTile(tx, ty, type) {
+  const x = tx * TILE, y = ty * TILE;
+  switch (type) {
+    case 0:
+      ctx.fillStyle = '#4a8c2a'; ctx.fillRect(x, y, TILE, TILE);
+      ctx.fillStyle = '#5a9c3a'; ctx.fillRect(x + 4, y + 8, 2, 4); ctx.fillRect(x + 14, y + 20, 2, 4); ctx.fillRect(x + 24, y + 6, 2, 4);
+      break;
+    case 1:
+      ctx.fillStyle = '#4a8c2a'; ctx.fillRect(x, y, TILE, TILE);
+      ctx.fillStyle = '#8b4513'; ctx.fillRect(x + 12, y + 18, 8, 14);
+      ctx.fillStyle = '#1a6b0a'; ctx.fillRect(x + 4, y + 2, 24, 18);
+      ctx.fillStyle = '#228b22'; ctx.fillRect(x + 6, y + 4, 20, 14);
+      break;
+    case 2:
+      ctx.fillStyle = '#4a8c2a'; ctx.fillRect(x, y, TILE, TILE);
+      ctx.fillStyle = '#e74c3c'; ctx.fillRect(x + 14, y + 12, 4, 4);
+      ctx.fillStyle = '#f1c40f'; ctx.fillRect(x + 15, y + 13, 2, 2);
+      ctx.fillStyle = '#27ae60'; ctx.fillRect(x + 15, y + 16, 2, 6);
+      break;
+    case 3:
+      ctx.fillStyle = '#4a8c2a'; ctx.fillRect(x, y, TILE, TILE);
+      ctx.fillStyle = '#7f8c8d'; ctx.fillRect(x + 4, y + 10, 24, 16);
+      ctx.fillStyle = '#95a5a6'; ctx.fillRect(x + 6, y + 8, 20, 14);
+      ctx.fillStyle = '#bdc3c7'; ctx.fillRect(x + 10, y + 10, 4, 3);
+      break;
+  }
+}
+
+function drawFireball(fx, fy, frame) {
+  const r = 5 + Math.sin(frame * 0.3);
+  ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(Math.floor(fx), Math.floor(fy), r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f39c12'; ctx.beginPath(); ctx.arc(Math.floor(fx), Math.floor(fy), r - 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f1c40f'; ctx.beginPath(); ctx.arc(Math.floor(fx), Math.floor(fy), 2, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawHeart(hx, hy, size, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#e91e96';
+  ctx.font = `${Math.floor(size)}px serif`;
+  ctx.fillText('\u2764', Math.floor(hx) - size / 2, Math.floor(hy));
+  ctx.restore();
+}
+
+// ---- 碰撞 ----
+function isSolid(px, py) {
+  const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
+  if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return true;
+  return map[ty][tx] === 1 || map[ty][tx] === 3;
+}
+
+function canMoveTo(px, py, radius) {
+  radius = radius || 8;
+  return !isSolid(px - radius, py - radius) && !isSolid(px + radius, py - radius) &&
+         !isSolid(px - radius, py + radius) && !isSolid(px + radius, py + radius);
+}
+
+function distSq(a, b) { return (a.x - b.x) ** 2 + (a.y - b.y) ** 2; }
+
+// ---- 輸入處理 ----
+function getInput() {
+  let dir = 'idle', attack = false, heart = false;
+
+  if (controlMode === 'keyboard') {
+    if (keys['ArrowLeft'])  dir = 'left';
+    if (keys['ArrowRight']) dir = 'right';
+    if (keys['ArrowUp'])    dir = 'up';
+    if (keys['ArrowDown'])  dir = 'down';
+    if (keyPressed['Space']) { attack = true; keyPressed['Space'] = false; }
+    if (keyPressed['KeyH'])  { heart = true; keyPressed['KeyH'] = false; }
+  } else {
+    // 臉控模式
+    if (!faceState.tracked) {
+      gamePaused = true;
+      showStatus('請面對鏡頭');
+      return { dir: 'idle', attack: false, heart: false };
+    }
+    if (!faceState.ready) {
+      gamePaused = true;
+      showStatus('校正中…請正視鏡頭，放鬆表情');
+      return { dir: 'idle', attack: false, heart: false };
+    }
+    gamePaused = false;
+    hideStatus();
+
+    dir = faceState.direction;
+
+    if (faceState.attackSeq !== prevAttackSeq) {
+      attack = true;
+      prevAttackSeq = faceState.attackSeq;
+    }
+    if (faceState.heartSeq !== prevHeartSeq) {
+      heart = true;
+      prevHeartSeq = faceState.heartSeq;
+    }
+  }
+
+  return { dir, attack, heart };
+}
+
+// ---- 遊戲邏輯（所有速度乘 dtScale，與更新率無關）----
+function updatePlayer(dtScale, dt, input) {
+  const now = Date.now();
+  player.moving = false;
+
+  if (input.dir !== 'idle') {
+    let nx = player.x, ny = player.y;
+    const spd = PLAYER_SPEED * dtScale;
+    if (input.dir === 'left')  nx -= spd;
+    if (input.dir === 'right') nx += spd;
+    if (input.dir === 'up')    ny -= spd;
+    if (input.dir === 'down')  ny += spd;
+
+    if (canMoveTo(nx, ny)) { player.x = nx; player.y = ny; }
+    else if (canMoveTo(nx, player.y)) player.x = nx;
+    else if (canMoveTo(player.x, ny)) player.y = ny;
+
+    player.dir = input.dir;
+    player.moving = true;
+  }
+
+  player.animTimer += dt;
+  if (player.animTimer > 150) { player.animTimer = 0; player.animFrame++; }
+
+  if (input.attack && now - player.lastFireballTime > FIREBALL_COOLDOWN) {
+    player.lastFireballTime = now;
+    let vx = 0, vy = 0;
+    if (player.dir === 'left')  vx = -FIREBALL_SPEED;
+    if (player.dir === 'right') vx = FIREBALL_SPEED;
+    if (player.dir === 'up')    vy = -FIREBALL_SPEED;
+    if (player.dir === 'down')  vy = FIREBALL_SPEED;
+    fireballs.push({ x: player.x, y: player.y, vx, vy, life: 2.0, frame: 0 });
+  }
+
+  if (input.heart) {
+    for (let i = 0; i < 5; i++) {
+      hearts.push({
+        x: player.x + (Math.random() - 0.5) * 20, y: player.y - 10,
+        vy: -60 - Math.random() * 120, vx: (Math.random() - 0.5) * 90,
+        life: 0.7 + Math.random() * 0.3, size: 14 + Math.random() * 8
+      });
+    }
+    if (now - player.lastHeartTime > HEART_COOLDOWN && player.hp < PLAYER_MAX_HP) {
+      player.lastHeartTime = now;
+      player.hp = Math.min(player.hp + 1, PLAYER_MAX_HP);
+    }
+  }
+
+  const invincible = now - player.lastDamageTime < DAMAGE_COOLDOWN;
+  if (!invincible) {
+    for (const e of enemies) {
+      if (distSq(player, e) < 400) {
+        player.hp--;
+        player.lastDamageTime = now;
+        // 擊退史萊姆
+        const dx = e.x - player.x, dy = e.y - player.y;
+        const d = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+        const kx = e.x + (dx / d) * KNOCKBACK_DIST;
+        const ky = e.y + (dy / d) * KNOCKBACK_DIST;
+        if (canMoveTo(kx, ky, 6)) { e.x = kx; e.y = ky; }
+        if (player.hp <= 0) {
+          gameOver = true; gameOverAt = performance.now(); smileRestartTimer = 0;
+          mustRelaxFirst = faceState.smiling; // 死前在笑要先放鬆
+          keyPressed['KeyR'] = false;         // 清除預按的 R
+        }
+        break;
+      }
+    }
+  }
+}
+
+function updateEnemies(dtScale, dt) {
+  for (const e of enemies) {
+    const dx = player.x - e.x, dy = player.y - e.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 20) {
+      const spd = ENEMY_SPEED * dtScale;
+      const nx = e.x + (dx / dist) * spd;
+      const ny = e.y + (dy / dist) * spd;
+      if (canMoveTo(nx, ny, 6)) { e.x = nx; e.y = ny; }
+      else if (canMoveTo(nx, e.y, 6)) e.x = nx;
+      else if (canMoveTo(e.x, ny, 6)) e.y = ny;
+    }
+    e.animTimer += dt;
+    if (e.animTimer > 200) { e.animTimer = 0; e.animFrame++; }
+    if (e.hitFlash > 0) e.hitFlash -= dt;
+  }
+}
+
+function updateFireballs(dtScale) {
+  for (let i = fireballs.length - 1; i >= 0; i--) {
+    const fb = fireballs[i];
+    fb.x += fb.vx * dtScale; fb.y += fb.vy * dtScale;
+    fb.life -= dtScale; fb.frame++;
+    if (isSolid(fb.x, fb.y)) { fireballs.splice(i, 1); continue; }
+    let hit = false;
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      if (distSq(fb, enemies[j]) < 300) {
+        enemies[j].hp--; enemies[j].hitFlash = 150;
+        if (enemies[j].hp <= 0) {
+          deathEffects.push({ x: enemies[j].x, y: enemies[j].y, life: 20,
+            particles: Array.from({ length: 8 }, () => ({ dx: (Math.random() - 0.5) * 4, dy: (Math.random() - 0.5) * 4 }))
+          });
+          enemies.splice(j, 1);
+          score += 100;
+        }
+        hit = true; break;
+      }
+    }
+    if (hit) { fireballs.splice(i, 1); continue; }
+    if (fb.life <= 0) fireballs.splice(i, 1);
+  }
+}
+
+function updateHearts(dtScale) {
+  for (let i = hearts.length - 1; i >= 0; i--) {
+    hearts[i].x += hearts[i].vx * dtScale;
+    hearts[i].y += hearts[i].vy * dtScale;
+    hearts[i].life -= dtScale;
+    if (hearts[i].life <= 0) hearts.splice(i, 1);
+  }
+}
+
+function updateDeathEffects(dt) {
+  for (let i = deathEffects.length - 1; i >= 0; i--) {
+    deathEffects[i].life--;
+    if (deathEffects[i].life <= 0) deathEffects.splice(i, 1);
+  }
+}
+
+let spawnTimer = 0;
+function checkSpawn(dt) {
+  spawnTimer += dt;
+  if (spawnTimer > 8000 && enemies.length < 4) { spawnTimer = 0; spawnEnemies(1); }
+}
+
+// ---- 繪製 ----
+function render() {
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+  for (let y = 0; y < MAP_H; y++)
+    for (let x = 0; x < MAP_W; x++)
+      drawTile(x, y, map[y][x]);
+
+  for (const e of enemies) drawSlime(e.x, e.y, e.animFrame, e.hitFlash);
+
+  const invincible = Date.now() - player.lastDamageTime < DAMAGE_COOLDOWN;
+  drawPlayer(player.x, player.y, player.dir, player.animFrame, invincible);
+
+  for (const fb of fireballs) drawFireball(fb.x, fb.y, fb.frame);
+
+  for (const h of hearts) {
+    const alpha = Math.min(1, h.life / 0.25);
+    drawHeart(h.x, h.y, h.size, alpha);
+  }
+
+  for (const de of deathEffects) {
+    const alpha = de.life / 20;
+    ctx.fillStyle = `rgba(46, 204, 113, ${alpha})`;
+    for (const p of de.particles) {
+      const age = 20 - de.life;
+      ctx.fillRect(Math.floor(de.x + p.dx * age) - 2, Math.floor(de.y + p.dy * age) - 2, 4, 4);
+    }
+  }
+
+  document.getElementById('hp-bar-fill').style.width = (player.hp / PLAYER_MAX_HP * 100) + '%';
+  document.getElementById('score-display').textContent = '\u5206\u6578: ' + score;
+
+  if (gameOver) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#fff'; ctx.font = '32px Courier New'; ctx.textAlign = 'center';
+    ctx.fillText('\u904a\u6232\u7d50\u675f\uff01', CANVAS_W / 2, CANVAS_H / 2 - 50);
+    ctx.font = '20px Courier New';
+    ctx.fillText('\u5206\u6578: ' + score, CANVAS_W / 2, CANVAS_H / 2 - 15);
+
+    if (controlMode === 'face') {
+      ctx.font = '18px Courier New';
+      ctx.fillText('\u{1f60a} \u5fae\u7b11 1 \u79d2\uff0c\u518d\u4f86\u4e00\u6b21\uff01', CANVAS_W / 2, CANVAS_H / 2 + 20);
+      // 微笑進度條
+      const barW = 200, barH = 16;
+      const barX = CANVAS_W / 2 - barW / 2, barY = CANVAS_H / 2 + 35;
+      const pct = Math.min(1, smileRestartTimer / 1000);
+      ctx.fillStyle = '#555'; ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#e91e96'; ctx.fillRect(barX, barY, barW * pct, barH);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(barX, barY, barW, barH);
+    } else {
+      ctx.font = '18px Courier New';
+      ctx.fillText('\u6309 R \u6216\u9ede\u4e0b\u65b9\u6309\u9215\u91cd\u65b0\u958b\u59cb', CANVAS_W / 2, CANVAS_H / 2 + 20);
+    }
+    ctx.textAlign = 'start';
+    document.getElementById('restart-btn').style.display = '';
+  } else {
+    document.getElementById('restart-btn').style.display = 'none';
+  }
+
+  if (gamePaused && controlMode === 'face') {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  }
+}
+
+function showStatus(msg) { document.getElementById('status-msg').textContent = msg; }
+function hideStatus() { document.getElementById('status-msg').textContent = ''; }
+
+function updateIndicators(input) {
+  if (controlMode !== 'face') return;
+  document.querySelectorAll('.indicator').forEach(el => el.classList.remove('active'));
+  if (input.dir !== 'idle') {
+    const el = document.querySelector('.indicator.' + input.dir);
+    if (el) el.classList.add('active');
+  }
+  // 用 faceState 的持續狀態而非單幀 input，讓指示燈持續亮
+  if (faceState.mouthOpen) document.querySelector('.indicator.attack')?.classList.add('active');
+  if (faceState.smiling) document.querySelector('.indicator.smile')?.classList.add('active');
+}
+
+// ---- 主迴圈 ----
+let lastTime = 0;
+let gameOverAt = 0;
+let smileRestartTimer = 0;
+let mustRelaxFirst = false; // 死前在笑要先放鬆才能觸發重開
+function gameLoop(timestamp) {
+  const rawDt = timestamp - lastTime;
+  lastTime = timestamp;
+  const dt = Math.min(rawDt, 50); // 防跳幀
+  const dtScale = dt / 1000;      // 秒為單位，給速度乘
+
+  // 臉控模式每幀讀取偵測結果
+  if (controlMode === 'face') pollFace();
+
+  if (!gameOver) {
+    const input = getInput();
+    if (!gamePaused) {
+      updatePlayer(dtScale, dt, input);
+      updateEnemies(dtScale, dt);
+      updateFireballs(dtScale);
+      updateHearts(dtScale);
+      updateDeathEffects(dt);
+      checkSpawn(dt);
+    }
+    updateIndicators(input);
+  } else {
+    // Game Over 後的重開邏輯
+    const elapsed = timestamp - gameOverAt;
+
+    // 鍵盤 R 鍵重開
+    if (keyPressed['KeyR']) { keyPressed['KeyR'] = false; restartGame(); }
+
+    // 臉控模式：死亡 1.2 秒保護期後，先放鬆再微笑 1 秒可重開
+    if (controlMode === 'face' && elapsed > 1200) {
+      // 死前在笑的話，要先放鬆嘴角
+      if (mustRelaxFirst && !faceState.smiling) mustRelaxFirst = false;
+
+      if (!mustRelaxFirst && faceState.tracked && faceState.ready) {
+        if (faceState.smiling) {
+          smileRestartTimer += dt;
+          if (smileRestartTimer >= 1000) restartGame();
+        } else {
+          smileRestartTimer = 0;
+        }
+      } else {
+        smileRestartTimer = 0;
+      }
+
+      // Game Over 時也更新指示燈
+      updateIndicators({ dir: faceState.direction, attack: false, heart: false });
+    }
+  }
+
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+function restartGame() {
+  score = 0; gameOver = false; gamePaused = false;
+  player.x = 3 * TILE + TILE / 2; player.y = 3 * TILE + TILE / 2;
+  player.hp = PLAYER_MAX_HP; player.dir = 'down';
+  player.lastDamageTime = player.lastFireballTime = player.lastHeartTime = 0;
+  enemies = []; fireballs = []; hearts = []; deathEffects = [];
+  prevAttackSeq = faceState.attackSeq;
+  prevHeartSeq = faceState.heartSeq;
+  spawnTimer = 0; smileRestartTimer = 0;
+  generateMap();
+  spawnEnemies(2);
+}
+
+// ---- 控制模式切換 ----
+document.getElementById('face-mode-btn').addEventListener('click', () => {
+  if (controlMode === 'keyboard') {
+    controlMode = 'face';
+    document.getElementById('mode-display').textContent = '\ud83d\udcf7 \u81c9\u63a7\u6a21\u5f0f | \u8f49\u982d\u79fb\u52d5 \u00b7 \u5f35\u5634\u653b\u64ca \u00b7 \u5fae\u7b11\u56de\u8840';
+    document.getElementById('face-mode-btn').textContent = '\u5207\u63db\u9375\u76e4';
+    document.getElementById('camera-container').style.display = 'block';
+    document.getElementById('action-indicators').style.display = 'flex';
+    document.getElementById('recalibrate-btn').style.display = '';
+    document.getElementById('flip-x-label').style.display = '';
+    document.getElementById('flip-y-label').style.display = '';
+    prevAttackSeq = faceState.attackSeq;
+    prevHeartSeq = faceState.heartSeq;
+    startFaceDetection();
+  } else {
+    controlMode = 'keyboard';
+    document.getElementById('mode-display').textContent = '\ud83c\udfae \u9375\u76e4\u6a21\u5f0f | \u65b9\u5411\u9375\u79fb\u52d5 \u00b7 \u7a7a\u767d\u9375\u653b\u64ca \u00b7 H \u56de\u8840';
+    document.getElementById('face-mode-btn').textContent = '\u5207\u63db\u81c9\u63a7';
+    document.getElementById('camera-container').style.display = 'none';
+    document.getElementById('action-indicators').style.display = 'none';
+    document.getElementById('recalibrate-btn').style.display = 'none';
+    document.getElementById('flip-x-label').style.display = 'none';
+    document.getElementById('flip-y-label').style.display = 'none';
+    gamePaused = false;
+    hideStatus();
+    stopFaceDetection();
+  }
+});
+
+// 重新校正按鈕
+document.getElementById('recalibrate-btn').addEventListener('click', () => {
+  faceController.reset();
+  prevAttackSeq = faceState.attackSeq;
+  prevHeartSeq = faceState.heartSeq;
+});
+
+// 重新開始按鈕（Game Over 畫面用，臉控模式也能點）
+document.getElementById('restart-btn').addEventListener('click', () => {
+  restartGame();
+});
+
+// 全螢幕
+document.getElementById('fullscreen-btn').addEventListener('click', () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  else document.exitFullscreen();
+});
+
+// ---- 啟動遊戲 ----
+generateMap();
+spawnEnemies(2);
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
